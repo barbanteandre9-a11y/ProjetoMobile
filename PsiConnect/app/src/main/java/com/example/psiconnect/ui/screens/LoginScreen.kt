@@ -9,7 +9,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.psiconnect.ui.components.*
 import com.example.psiconnect.ui.theme.*
 import com.example.psiconnect.ui.viewmodel.LoginViewModel
@@ -18,7 +17,7 @@ import com.example.psiconnect.ui.viewmodel.LoginViewModel
 fun LoginScreen(
     onLogin: (String) -> Unit,
     onCadastro: () -> Unit,
-    vm: LoginViewModel = viewModel()
+    vm: LoginViewModel
 ) {
     Column(
         modifier = Modifier
@@ -96,14 +95,28 @@ fun LoginScreen(
                 CampoTexto(
                     valor = vm.senha,
                     aoAlterar = vm::onSenhaChange,
-                    label = "Senha"
+                    label = "Senha",
+                    isSenha = true
                 )
+
+                vm.erroLogin?.let { erro ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = erro,
+                        color = Vermelho,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(20.dp))
 
                 BotaoPrincipal(
                     texto = "Entrar",
-                    aoClicar = { onLogin(vm.perfil) }
+                    aoClicar = {
+                        vm.fazerLogin { perfil ->
+                            onLogin(perfil)
+                        }
+                    }
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))

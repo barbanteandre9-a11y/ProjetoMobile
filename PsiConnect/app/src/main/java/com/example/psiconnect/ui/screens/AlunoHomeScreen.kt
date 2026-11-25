@@ -5,9 +5,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.psiconnect.ui.components.*
 import com.example.psiconnect.ui.theme.*
 import com.example.psiconnect.ui.viewmodel.AlunoHomeViewModel
@@ -16,8 +17,10 @@ import com.example.psiconnect.ui.viewmodel.AlunoHomeViewModel
 fun AlunoHomeScreen(
     onAgendar: () -> Unit,
     onSair: () -> Unit,
-    vm: AlunoHomeViewModel = viewModel()
+    vm: AlunoHomeViewModel
 ) {
+    val consultas by vm.consultas.collectAsState()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -32,7 +35,12 @@ fun AlunoHomeScreen(
                 style = MaterialTheme.typography.headlineMedium
             )
 
-            TextButton(onClick = onSair) {
+            TextButton(
+                onClick = {
+                    vm.deslogar()
+                    onSair()
+                }
+            ) {
                 Text("Sair")
             }
         }
@@ -79,12 +87,14 @@ fun AlunoHomeScreen(
         )
 
         LazyColumn {
-            items(vm.consultas) { consulta ->
+            items(consultas) { consulta ->
                 CardConsulta(
-                    nome = consulta.nome,
+                    nome = consulta.profissionalNome,
                     data = consulta.data,
                     horario = consulta.horario,
-                    status = consulta.status
+                    status = consulta.status,
+                    perfil = "Aluno",
+                    linkMeet = consulta.linkMeet
                 )
             }
         }

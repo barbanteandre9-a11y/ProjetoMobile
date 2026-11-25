@@ -8,7 +8,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.psiconnect.ui.components.*
 import com.example.psiconnect.ui.theme.*
 import com.example.psiconnect.ui.viewmodel.CadastroViewModel
@@ -16,7 +15,7 @@ import com.example.psiconnect.ui.viewmodel.CadastroViewModel
 @Composable
 fun CadastroScreen(
     onVoltar: () -> Unit,
-    vm: CadastroViewModel = viewModel()
+    vm: CadastroViewModel
 ) {
     Column(
         modifier = Modifier
@@ -45,54 +44,96 @@ fun CadastroScreen(
                     style = MaterialTheme.typography.headlineMedium
                 )
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text("Selecione seu perfil")
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = vm.perfil == "Aluno",
+                        onClick = { vm.onPerfilChange("Aluno") },
+                        label = { Text("Aluno") }
+                    )
+
+                    FilterChip(
+                        selected = vm.perfil == "Profissional",
+                        onClick = { vm.onPerfilChange("Profissional") },
+                        label = { Text("Profissional") }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
 
                 CampoTexto(
-                    vm.nome,
-                    vm::onNomeChange,
-                    "Nome completo"
+                    valor = vm.nome,
+                    aoAlterar = vm::onNomeChange,
+                    label = "Nome completo"
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
                 CampoTexto(
-                    vm.prontuario,
-                    vm::onProntuarioChange,
-                    "Prontuário"
+                    valor = vm.prontuario,
+                    aoAlterar = vm::onProntuarioChange,
+                    label = "Prontuário"
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
                 CampoTexto(
-                    vm.email,
-                    vm::onEmailChange,
-                    "E-mail"
+                    valor = vm.email,
+                    aoAlterar = vm::onEmailChange,
+                    label = "E-mail"
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
                 CampoTexto(
-                    vm.senha,
-                    vm::onSenhaChange,
-                    "Senha"
+                    valor = vm.senha,
+                    aoAlterar = vm::onSenhaChange,
+                    label = "Senha",
+                    isSenha = true
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
                 CampoTexto(
-                    vm.confirmarSenha,
-                    vm::onConfirmarSenhaChange,
-                    "Confirmar senha"
+                    valor = vm.confirmarSenha,
+                    aoAlterar = vm::onConfirmarSenhaChange,
+                    label = "Confirmar senha",
+                    isSenha = true
                 )
+
+                vm.erroCadastro?.let { erro ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = erro,
+                        color = Vermelho,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(20.dp))
 
                 BotaoPrincipal(
                     texto = "Cadastrar",
-                    aoClicar = onVoltar
+                    aoClicar = {
+                        vm.fazerCadastro {
+                            onVoltar()
+                        }
+                    }
                 )
 
-                TextButton(onClick = onVoltar) {
+                Spacer(modifier = Modifier.height(8.dp))
+
+                TextButton(
+                    onClick = {
+                        vm.limparCampos()
+                        onVoltar()
+                    }
+                ) {
                     Text("Voltar para login")
                 }
             }

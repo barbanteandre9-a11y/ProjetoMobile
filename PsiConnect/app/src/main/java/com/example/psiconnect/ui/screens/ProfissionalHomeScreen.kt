@@ -5,17 +5,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.psiconnect.ui.components.BotaoPrincipal
 import com.example.psiconnect.ui.components.CardConsulta
 import com.example.psiconnect.ui.viewmodel.ProfissionalHomeViewModel
 
 @Composable
 fun ProfissionalHomeScreen(
+    onDisponibilizar: () -> Unit,
     onSair: () -> Unit,
-    vm: ProfissionalHomeViewModel = viewModel()
+    vm: ProfissionalHomeViewModel
 ) {
+    val consultas by vm.consultas.collectAsState()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -30,7 +35,12 @@ fun ProfissionalHomeScreen(
                 style = MaterialTheme.typography.headlineMedium
             )
 
-            TextButton(onClick = onSair) {
+            TextButton(
+                onClick = {
+                    vm.deslogar()
+                    onSair()
+                }
+            ) {
                 Text("Sair")
             }
         }
@@ -41,18 +51,36 @@ fun ProfissionalHomeScreen(
 
         Spacer(modifier = Modifier.height(20.dp))
 
+        BotaoPrincipal(
+            texto = "Disponibilizar horário de consulta",
+            aoClicar = onDisponibilizar
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+
         Text(
             "Agenda de consultas",
             style = MaterialTheme.typography.titleLarge
         )
 
         LazyColumn {
-            items(vm.consultas) { consulta ->
+            items(consultas) { consulta ->
                 CardConsulta(
-                    nome = consulta.nome,
+                    nome = consulta.pacienteNome,
                     data = consulta.data,
                     horario = consulta.horario,
-                    status = consulta.status
+                    status = consulta.status,
+                    perfil = "Profissional",
+                    linkMeet = consulta.linkMeet,
+                    onDisponibilizarMeet = {
+                        vm.disponibilizarReuniao(consulta.idAgendamento)
+                    },
+                    onMarcarAtendido = {
+                        vm.alterarStatus(consulta.idAgendamento, "ATENDIDO")
+                    },
+                    onMarcarFaltou = {
+                        vm.alterarStatus(consulta.idAgendamento, "FALTOU")
+                    }
                 )
             }
         }
