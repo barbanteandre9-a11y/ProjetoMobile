@@ -1,30 +1,51 @@
 package com.example.psiconnect.ui.viewmodel
 
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.psiconnect.data.domain.ConsultaDetalhe
+import com.example.psiconnect.data.repository.PsiConnectRepository
+import com.example.psiconnect.data.session.SessionManager
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
-class ProfissionalHomeViewModel : ViewModel() {
+@OptIn(ExperimentalCoroutinesApi::class)
+class ProfissionalHomeViewModel(
+    private val repository: PsiConnectRepository
+) : ViewModel() {
 
-    val consultas = listOf(
-        Consulta(
-            1,
-            "Ana Souza",
-            "12/11/2026",
-            "14:00",
-            "Disponível"
-        ),
-        Consulta(
-            2,
-            "Carlos Lima",
-            "12/11/2026",
-            "15:00",
-            "Aguardando"
-        ),
-        Consulta(
-            3,
-            "Julia Costa",
-            "13/11/2026",
-            "09:00",
-            "Falta"
+    val consultas: StateFlow<List<ConsultaDetalhe>> = snapshotFlow { SessionManager.sessaoAtual }
+        .flatMapLatest { usuario ->
+            if (usuario != null && usuario.perfil == "Profissional") {
+                repository.observarConsultasProfissional(usuario.id)
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
         )
-    )
+
+    fun disponibilizarReuniao(idAgendamento: Long) {
+        viewModelScope.launch {
+            repository.disponibilizarReuniao(idAgendamento)
+        }
+    }
+
+    fun alterarStatus(idAgendamento: Long, novoStatus: String) {
+        viewModelScope.launch {
+            repository.atualizarStatusConsulta(idAgendamento, novoStatus)
+        }
+    }
+
+    fun deslogar() {
+        SessionManager.limparSessao()
+    }
 }

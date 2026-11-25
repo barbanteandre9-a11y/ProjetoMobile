@@ -1,38 +1,38 @@
 package com.example.psiconnect.ui.viewmodel
 
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.psiconnect.data.domain.ConsultaDetalhe
+import com.example.psiconnect.data.repository.PsiConnectRepository
+import com.example.psiconnect.data.session.SessionManager
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
 
-data class Consulta(
-    val id: Long,
-    val nome: String,
-    val data: String,
-    val horario: String,
-    val status: String
-)
+@OptIn(ExperimentalCoroutinesApi::class)
+class AlunoHomeViewModel(
+    private val repository: PsiConnectRepository
+) : ViewModel() {
 
-class AlunoHomeViewModel : ViewModel() {
-
-    val consultas = listOf(
-        Consulta(
-            1,
-            "Dr. João Silva",
-            "12/11/2026",
-            "14:00",
-            "Disponível"
-        ),
-        Consulta(
-            2,
-            "Dra. Maria Oliveira",
-            "15/11/2026",
-            "10:00",
-            "Aguardando"
-        ),
-        Consulta(
-            3,
-            "Dr. Pedro Santos",
-            "18/11/2026",
-            "09:00",
-            "Disponível"
+    val consultas: StateFlow<List<ConsultaDetalhe>> = snapshotFlow { SessionManager.sessaoAtual }
+        .flatMapLatest { usuario ->
+            if (usuario != null && usuario.perfil == "Aluno") {
+                repository.observarConsultasAluno(usuario.id)
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
         )
-    )
+
+    fun deslogar() {
+        SessionManager.limparSessao()
+    }
 }
