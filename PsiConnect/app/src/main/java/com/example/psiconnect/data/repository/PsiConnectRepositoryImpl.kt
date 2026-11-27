@@ -17,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
 
 class PsiConnectRepositoryImpl(
     private val usuarioDao: UsuarioDao,
@@ -234,157 +236,102 @@ class PsiConnectRepositoryImpl(
         return horarioDao.listarPorProfissional(idProfissional)
     }
 
+    private val cacheMutex = kotlinx.coroutines.sync.Mutex()
+
+    private fun mensagemErro(response: retrofit2.Response<*>, padrao: String): String =
+        runCatching { org.json.JSONObject(response.errorBody()?.string().orEmpty()).optString("message") }
+            .getOrNull()?.takeIf { it.isNotBlank() } ?: padrao
+
+    private fun ConsultaDto.entidade() = ConsultaEntity(
+        id = id, alunoId = alunoId, alunoNome = alunoNome,
+        profissionalId = profissionalId, profissionalNome = profissionalNome,
+        horarioId = horarioId, data = data, horario = horario,
+        status = status, linkMeet = linkMeet
+    )
+    private fun HorarioDto.entidade() = HorarioEntity(
+        id = id, profissionalId = profissionalId, profissionalNome = profissionalNome,
+        especialidade = especialidade, data = data, horario = horario, disponivel = disponivel
+    )
+
     override suspend fun sincronizarConsultas(): Unit = withContext(Dispatchers.IO) {
-        val response = apiService.listarConsultas()
-        if (response.isSuccessful && response.body()?.dataResponse != null) {
-            val lista = response.body()!!.dataResponse!!
-            val entities = lista.map { dto ->
-                ConsultaEntity(
-                    id = dto.id,
-                    alunoId = dto.alunoId,
-                    alunoNome = dto.alunoNome,
-                    profissionalId = dto.profissionalId,
-                    profissionalNome = dto.profissionalNome,
-                    horarioId = dto.horarioId,
-                    data = dto.data,
-                    horario = dto.horario,
-                    status = dto.status,
-                    linkMeet = dto.linkMeet
-                )
-            }
-            consultaDao.inserirTodos(entities)
+        cacheMutex.withLock {
+            val sessao = SessionManager.sessaoAtual ?: return@withLock
+            val response = apiService.listarConsultas()
+            val lista = response.body()?.dataResponse
+            if (!response.isSuccessful || lista == null)
+                throw RuntimeException(mensagemErro(response, "Não foi possível atualizar as consultas."))
+            if (SessionManager.sessaoAtual != sessao) return@withLock
+            consultaDao.substituirPorUsuario(sessao.id, sessao.perfil, lista.map { it.entidade() })
         }
     }
 
     override suspend fun sincronizarHorarios(): Unit = withContext(Dispatchers.IO) {
-        val response = apiService.listarHorarios()
-        if (response.isSuccessful && response.body()?.dataResponse != null) {
-            val lista = response.body()!!.dataResponse!!
-            val entities = lista.map { dto ->
-                HorarioEntity(
-                    id = dto.id,
-                    profissionalId = dto.profissionalId,
-                    profissionalNome = dto.profissionalNome,
-                    especialidade = dto.especialidade,
-                    data = dto.data,
-                    horario = dto.horario,
-                    disponivel = dto.disponivel
-                )
-            }
-            horarioDao.inserirTodos(entities)
+        cacheMutex.withLock {
+            val sessao = SessionManager.sessaoAtual ?: return@withLock
+            val response = apiService.listarHorarios()
+            val lista = response.body()?.dataResponse
+            if (!response.isSuccessful || lista == null)
+                throw RuntimeException(mensagemErro(response, "Não foi possível atualizar os horários."))
+            if (SessionManager.sessaoAtual != sessao) return@withLock
+            horarioDao.substituirTodos(lista.map { it.entidade() })
         }
     }
 
-    override suspend fun criarDisponibilidade(
-        idProfissional: Long,
-        data: String,
-        horaInicio: String,
-        horaFim: String
-    ): Long = withContext(Dispatchers.IO) {
-        val response = apiService.criarHorario(
-            NovoHorarioRequest(
-                data = data.trim(),
-                horario = horaInicio.trim()
-            )
-        )
-
-        if (response.isSuccessful && response.body()?.dataResponse != null) {
-            val dto = response.body()!!.dataResponse!!
-            val entity = HorarioEntity(
-                id = dto.id,
-                profissionalId = dto.profissionalId,
-                profissionalNome = dto.profissionalNome,
-                especialidade = dto.especialidade,
-                data = dto.data,
-                horario = dto.horario,
-                disponivel = dto.disponivel
-            )
-            horarioDao.inserir(entity)
-            return@withContext dto.id
-        } else {
-            val msg = response.body()?.message ?: "Erro ao cadastrar horário no webservice."
-            throw RuntimeException(msg)
+    override suspend fun criarDisponibilidade(idProfissional: Long, data: String, horaInicio: String, horaFim: String): Long = withContext(Dispatchers.IO) {
+        cacheMutex.withLock {
+            val response = apiService.criarHorario(NovoHorarioRequest(data.trim(), horaInicio.trim()))
+            val dto = response.body()?.dataResponse
+            if (!response.isSuccessful || dto == null)
+                throw RuntimeException(mensagemErro(response, "Erro ao cadastrar horário no webservice."))
+            horarioDao.inserir(dto.entidade())
+            dto.id
         }
     }
 
-    override suspend fun agendarConsulta(
-        idPaciente: Long,
-        idDisponibilidade: Long
-    ): Long = withContext(Dispatchers.IO) {
-        val response = apiService.criarConsulta(
-            NovaConsultaRequest(horarioId = idDisponibilidade)
-        )
-
-        if (response.isSuccessful && response.body()?.dataResponse != null) {
-            val dto = response.body()!!.dataResponse!!
-            val entity = ConsultaEntity(
-                id = dto.id,
-                alunoId = dto.alunoId,
-                alunoNome = dto.alunoNome,
-                profissionalId = dto.profissionalId,
-                profissionalNome = dto.profissionalNome,
-                horarioId = dto.horarioId,
-                data = dto.data,
-                horario = dto.horario,
-                status = dto.status,
-                linkMeet = dto.linkMeet
-            )
-            consultaDao.inserir(entity)
+    override suspend fun agendarConsulta(idPaciente: Long, idDisponibilidade: Long): Long = withContext(Dispatchers.IO) {
+        cacheMutex.withLock {
+            val response = apiService.criarConsulta(NovaConsultaRequest(horarioId = idDisponibilidade))
+            val dto = response.body()?.dataResponse
+            if (!response.isSuccessful || dto == null)
+                throw RuntimeException(mensagemErro(response, "Horário indisponível para agendamento."))
+            consultaDao.inserir(dto.entidade())
             horarioDao.atualizarDisponibilidade(idDisponibilidade, 0)
-            return@withContext dto.id
-        } else {
-            val msg = response.body()?.message ?: "Horário indisponível para agendamento."
-            throw RuntimeException(msg)
+            dto.id
         }
     }
 
-    override suspend fun disponibilizarReuniao(
-        idAgendamento: Long,
-        linkMeet: String
-    ): Unit = withContext(Dispatchers.IO) {
-        val response = apiService.atualizarConsulta(
-            id = idAgendamento,
-            request = AtualizarStatusRequest(
-                status = "Disponível",
-                linkMeet = linkMeet
-            )
-        )
-
-        if (response.isSuccessful && response.body()?.dataResponse != null) {
-            val dto = response.body()!!.dataResponse!!
-            consultaDao.atualizarStatusEMeet(
-                id = idAgendamento,
-                status = dto.status,
-                linkMeet = dto.linkMeet ?: linkMeet
-            )
-        } else {
-            // Atualiza no cache Room
-            consultaDao.atualizarStatusEMeet(idAgendamento, "Disponível", linkMeet)
+    private suspend fun enviarStatus(id: Long, status: String, link: String? = null): Unit = withContext(Dispatchers.IO) {
+        cacheMutex.withLock {
+            val response = apiService.atualizarConsulta(id, AtualizarStatusRequest(status, link))
+            val dto = response.body()?.dataResponse
+            if (!response.isSuccessful || dto == null)
+                throw RuntimeException(mensagemErro(response, "Não foi possível atualizar a consulta."))
+            consultaDao.inserir(dto.entidade())
+            // Não inventar estado do horário no cache: a próxima sincronização consulta o servidor.
         }
     }
 
-    override suspend fun atualizarStatusConsulta(
-        idAgendamento: Long,
-        novoStatus: String
-    ): Unit = withContext(Dispatchers.IO) {
-        val statusWebservice = when {
-            novoStatus.contains("ATENDIDO", ignoreCase = true) -> "Atendido"
-            novoStatus.contains("FALT", ignoreCase = true) -> "Falta"
-            novoStatus.contains("DISP", ignoreCase = true) -> "Disponível"
-            novoStatus.contains("AGUARD", ignoreCase = true) -> "Aguardando"
+    override suspend fun disponibilizarReuniao(idAgendamento: Long, linkMeet: String) =
+        enviarStatus(idAgendamento, "Disponível", linkMeet)
+
+    override suspend fun atualizarStatusConsulta(idAgendamento: Long, novoStatus: String) {
+        val status = when (novoStatus.uppercase()) {
+            "ATENDIDO" -> "Atendido"
+            "FALTOU", "FALTA" -> "Falta"
+            "DISPONÍVEL", "DISPONIVEL" -> "Disponível"
             else -> novoStatus
         }
+        enviarStatus(idAgendamento, status)
+    }
 
-        val response = apiService.atualizarConsulta(
-            id = idAgendamento,
-            request = AtualizarStatusRequest(status = statusWebservice)
-        )
+    override suspend fun cancelarConsulta(idAgendamento: Long) = enviarStatus(idAgendamento, "Cancelado")
 
-        if (response.isSuccessful && response.body()?.dataResponse != null) {
-            val dto = response.body()!!.dataResponse!!
-            consultaDao.atualizarStatus(idAgendamento, dto.status)
-        } else {
-            consultaDao.atualizarStatus(idAgendamento, statusWebservice)
+    override suspend fun excluirConsulta(idAgendamento: Long): Unit = withContext(Dispatchers.IO) {
+        cacheMutex.withLock {
+            val response = apiService.removerConsulta(idAgendamento)
+            if (!response.isSuccessful)
+                throw RuntimeException(mensagemErro(response, "Não foi possível excluir o atendimento."))
+            consultaDao.deletarPorId(idAgendamento)
         }
     }
 }

@@ -1,0 +1,9 @@
+py -m venv venv (pule se já criou o venv nessa pasta)
+
+.\venv\Scripts\activate (se o PowerShell bloquear, rode antes Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass)
+
+pip install -r requirements.txt
+
+flask --app run.py init-db (cria o psiconnect.db com as tabelas e os dados iniciais)
+
+python run.py

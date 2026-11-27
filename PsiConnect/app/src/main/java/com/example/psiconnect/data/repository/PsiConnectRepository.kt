@@ -22,4 +22,7 @@ interface PsiConnectRepository {
     suspend fun agendarConsulta(idPaciente: Long, idDisponibilidade: Long): Long
     suspend fun disponibilizarReuniao(idAgendamento: Long, linkMeet: String = "https://meet.google.com/psi-conn-ect")
     suspend fun atualizarStatusConsulta(idAgendamento: Long, novoStatus: String)
+
+    suspend fun cancelarConsulta(idAgendamento: Long)
+    suspend fun excluirConsulta(idAgendamento: Long)
 }

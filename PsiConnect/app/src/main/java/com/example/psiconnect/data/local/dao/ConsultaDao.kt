@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.example.psiconnect.data.domain.ConsultaDetalhe
 import com.example.psiconnect.data.local.entity.ConsultaEntity
 import kotlinx.coroutines.flow.Flow
@@ -71,4 +72,16 @@ interface ConsultaDao {
 
     @Query("DELETE FROM consulta")
     fun limpar(): Int
+
+    @Query("DELETE FROM consulta WHERE aluno_id = :id")
+    fun limparPorAluno(id: Long): Int
+
+    @Query("DELETE FROM consulta WHERE profissional_id = :id")
+    fun limparPorProfissional(id: Long): Int
+
+    @Transaction
+    fun substituirPorUsuario(id: Long, perfil: String, dados: List<ConsultaEntity>) {
+        if (perfil == "Aluno") limparPorAluno(id) else limparPorProfissional(id)
+        inserirTodos(dados)
+    }
 }

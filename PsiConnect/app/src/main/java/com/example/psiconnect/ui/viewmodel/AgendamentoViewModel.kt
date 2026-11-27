@@ -13,12 +13,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import com.example.psiconnect.util.DataHoraUtils
 
 class AgendamentoViewModel(
     private val repository: PsiConnectRepository
 ) : ViewModel() {
 
     var dataSelecionada by mutableStateOf("26/11/2026")
+        private set
+
+    var idDisponibilidadeSelecionada by mutableStateOf<Long?>(null)
         private set
 
     var horarioSelecionado by mutableStateOf("")
@@ -35,7 +43,12 @@ class AgendamentoViewModel(
         "13:00",
         "14:00",
         "15:00",
-        "16:00"
+        "16:00",
+        "17:00",
+        "18:00",
+        "19:00",
+        "20:00",
+        "21:00"
     )
 
     val disponibilidadesAbertas: StateFlow<List<DisponibilidadeDetalhe>> =
@@ -48,6 +61,7 @@ class AgendamentoViewModel(
     fun onDataChange(valor: String) {
         dataSelecionada = valor
         horarioSelecionado = ""
+        idDisponibilidadeSelecionada = null
         erro = null
     }
 
@@ -56,9 +70,25 @@ class AgendamentoViewModel(
         erro = null
     }
 
+    // função para quando selecionar um horário de disponibilidade de um profissional que seja o mesmo do outro, não selecionar o outro, mas só o que você clicou.
+    fun onDisponibilidadeChange(item: DisponibilidadeDetalhe) {
+        idDisponibilidadeSelecionada = item.idDisponibilidade
+        horarioSelecionado = item.horaInicio
+        erro = null
+    }
+
     fun limpar() {
         horarioSelecionado = ""
+        idDisponibilidadeSelecionada = null
         erro = null
+    }
+
+    fun horarioFuturo(
+        horario: String,
+        data: String = dataSelecionada,
+        agora: Long = System.currentTimeMillis()
+    ): Boolean {
+        return DataHoraUtils.horarioFuturo(data, horario, agora)
     }
 
     fun confirmar(onSucesso: () -> Unit) {
@@ -76,6 +106,11 @@ class AgendamentoViewModel(
         viewModelScope.launch {
             try {
                 if (sessao.perfil.equals("Profissional", ignoreCase = true)) {
+
+                    if(!horarioFuturo(horarioSelecionado)) {
+                        erro = "Não é possível disponibilizar horários passados ou iguais ao horário atual."
+                        return@launch
+                    }
                     val hora = horarioSelecionado.split(":").firstOrNull()?.toIntOrNull() ?: 8
                     val horaFim = String.format("%02d:00", hora + 1)
 
@@ -88,33 +123,47 @@ class AgendamentoViewModel(
                     limpar()
                     onSucesso()
                 } else {
+                    val idSelecionado = idDisponibilidadeSelecionada
+
+                    if (idSelecionado == null) {
+                        erro = "Selecione um profissional e um horário."
+                        return@launch
+                    }
+
                     val abertas = disponibilidadesAbertas.value.ifEmpty {
                         repository.observarDisponibilidadesAbertas().first()
                     }
+
                     val disp = abertas.firstOrNull {
-                        it.data == dataSelecionada.trim() &&
-                                (it.horaInicio.startsWith(horarioSelecionado.trim()) ||
-                                        horarioSelecionado.trim().startsWith(it.horaInicio) ||
-                                        "${it.horaInicio} - ${it.horaFim}" == horarioSelecionado.trim())
-                    } ?: abertas.firstOrNull {
-                        it.horaInicio.startsWith(horarioSelecionado.trim()) ||
-                                horarioSelecionado.trim().startsWith(it.horaInicio)
+                        it.idDisponibilidade == idSelecionado &&
+                                it.data == dataSelecionada.trim() &&
+                                it.disponivel
                     }
 
-                    if (disp != null) {
-                        repository.agendarConsulta(
-                            idPaciente = sessao.id,
-                            idDisponibilidade = disp.idDisponibilidade
-                        )
-                        limpar()
-                        onSucesso()
-                    } else {
-                        erro = "Este horário não está disponível para esta data."
+                    if (disp == null) {
+                        erro = "Este horário não está mais disponível."
+                        return@launch
                     }
+
+                    repository.agendarConsulta(
+                        idPaciente = sessao.id,
+                        idDisponibilidade = disp.idDisponibilidade
+                    )
+
+                    limpar()
+                    onSucesso()
                 }
             } catch (e: Exception) {
                 erro = e.message ?: "Erro ao confirmar."
             }
+        }
+    }
+
+    fun atualizarHorariosAgenda() {
+        viewModelScope.launch {
+            try { repository.sincronizarHorarios() }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { erro = "Não foi possível atualizar os horários." }
         }
     }
 }
