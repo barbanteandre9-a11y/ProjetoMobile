@@ -12,7 +12,14 @@ import com.example.psiconnect.ui.theme.AzulVioleta
 import com.example.psiconnect.ui.theme.TextoSecundario
 import com.example.psiconnect.ui.theme.Vermelho
 import com.example.psiconnect.ui.viewmodel.AgendamentoViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.Calendar
+import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AgendamentoScreen(
     onVoltar: () -> Unit,
@@ -20,6 +27,27 @@ fun AgendamentoScreen(
 ) {
     val isProfissional = SessionManager.sessaoAtual?.perfil == "Profissional"
     val disponibilidades by vm.disponibilidadesAbertas.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.atualizarHorariosAgenda() }
+
+    var agora by remember {
+        mutableStateOf(System.currentTimeMillis())
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            agora = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+
+    val disponibilidadesValidas = disponibilidades.filter {
+        it.disponivel &&
+                vm.horarioFuturo(
+                    horario = it.horaInicio,
+                    data = it.data,
+                    agora = agora
+                )
+    }
 
     // Para o aluno, se a data atual não tiver horários mas existirem outras datas, sugere a primeira data com horários livres
     LaunchedEffect(disponibilidades) {
@@ -46,13 +74,96 @@ fun AgendamentoScreen(
 
         Text("Selecione uma data")
 
-        OutlinedTextField(
-            value = vm.dataSelecionada,
-            onValueChange = vm::onDataChange,
-            label = { Text("Data (ex: 26/11/2026)") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
+        var mostrarCalendario by remember {
+            mutableStateOf(false)
+        }
+
+        OutlinedButton(
+            onClick = { mostrarCalendario = true },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Data: ${vm.dataSelecionada}")
+        }
+
+        if (mostrarCalendario) {
+
+            val formato = SimpleDateFormat(
+                "dd/MM/yyyy", Locale("pt", "BR")
+            ).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+                isLenient = false
+            }
+
+            val hoje = Calendar.getInstance()
+
+            val hojeUTC = Calendar.getInstance(
+                TimeZone.getTimeZone("UTC")
+            ).apply {
+                clear()
+                set(
+                    hoje.get(Calendar.YEAR),
+                    hoje.get(Calendar.MONTH),
+                    hoje.get(Calendar.DAY_OF_MONTH)
+                )
+            }.timeInMillis
+
+            val datePickerState = rememberDatePickerState(
+                initialSelectedDateMillis = runCatching {
+                    formato.parse(vm.dataSelecionada)?.time
+                }.getOrNull()?.takeIf { it >= hojeUTC },
+
+                selectableDates = object : SelectableDates {
+
+                    override fun isSelectableDate(
+                        utcTimeMillis: Long
+                    ): Boolean {
+                        return utcTimeMillis >= hojeUTC
+                    }
+
+                    override fun isSelectableYear(
+                        year: Int
+                    ): Boolean {
+                        return year >= hoje.get(Calendar.YEAR)
+                    }
+                }
+            )
+
+            DatePickerDialog(
+                onDismissRequest = {
+                    mostrarCalendario = false
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = datePickerState.selectedDateMillis != null,
+                        onClick = {
+                            datePickerState.selectedDateMillis?.let {
+                                vm.onDataChange(
+                                    formato.format(Date(it))
+                                )
+                            }
+
+                            mostrarCalendario = false
+                        }
+                    ) {
+                        Text("Confirmar")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            mostrarCalendario = false
+                        }
+                    ) {
+                        Text("Cancelar")
+                    }
+                }
+            ) {
+                DatePicker(
+                    state = datePickerState,
+                    showModeToggle = false
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(20.dp))
 
@@ -72,6 +183,7 @@ fun AgendamentoScreen(
                     linha.forEach { horario ->
                         FilterChip(
                             selected = vm.horarioSelecionado == horario,
+                            enabled = vm.horarioFuturo(horario),
                             onClick = {
                                 vm.onHorarioChange(horario)
                             },
@@ -82,13 +194,13 @@ fun AgendamentoScreen(
             }
         } else {
             // O aluno vê os horários reais que foram cadastrados pelos profissionais
-            val slotsDoDia = disponibilidades.filter { it.data == vm.dataSelecionada.trim() }
+            val slotsDoDia = disponibilidadesValidas.filter { it.data == vm.dataSelecionada.trim() }
 
             if (slotsDoDia.isEmpty()) {
-                val datasComHorarios = disponibilidades.map { it.data }.distinct()
+                val datasComHorarios = disponibilidadesValidas.map { it.data }.distinct()
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = if (disponibilidades.isEmpty())
+                    text = if (disponibilidadesValidas.isEmpty())
                         "Nenhum horário livre cadastrado por profissionais no momento."
                     else
                         "Nenhum horário livre nesta data.",
@@ -111,9 +223,10 @@ fun AgendamentoScreen(
                         linha.forEach { item ->
                             val rotulo = "${item.horaInicio} (${item.profissionalNome})"
                             FilterChip(
-                                selected = vm.horarioSelecionado == item.horaInicio,
+                                selected = vm.idDisponibilidadeSelecionada == item.idDisponibilidade,
+                                enabled = item.disponivel,
                                 onClick = {
-                                    vm.onHorarioChange(item.horaInicio)
+                                    vm.onDisponibilidadeChange(item)
                                 },
                                 label = { Text(rotulo) }
                             )
@@ -138,6 +251,9 @@ fun AgendamentoScreen(
             texto = if (isProfissional) "Confirmar horário" else "Confirmar agendamento",
             aoClicar = {
                 vm.confirmar {
+                    com.example.psiconnect.ui.viewmodel.AvisosAgenda.publicar(
+                        if (isProfissional) "Horário disponibilizado com sucesso!" else "Consulta agendada com sucesso!"
+                    )
                     onVoltar()
                 }
             }

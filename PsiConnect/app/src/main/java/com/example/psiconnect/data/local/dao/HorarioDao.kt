@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.example.psiconnect.data.domain.DisponibilidadeDetalhe
 import com.example.psiconnect.data.local.entity.HorarioEntity
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +35,7 @@ interface HorarioDao {
         WHERE h.disponivel = 1
         ORDER BY h.data ASC, h.horario ASC
     """)
+
     fun listarDisponiveis(): Flow<List<DisponibilidadeDetalhe>>
 
     @Query("""
@@ -60,4 +62,10 @@ interface HorarioDao {
 
     @Query("DELETE FROM horario")
     fun limpar(): Int
+
+    @Transaction
+    fun substituirTodos(dados: List<HorarioEntity>) {
+        limpar()
+        inserirTodos(dados)
+    }
 }

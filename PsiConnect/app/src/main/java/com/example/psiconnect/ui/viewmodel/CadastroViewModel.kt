@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.psiconnect.data.repository.PsiConnectRepository
 import kotlinx.coroutines.launch
+import com.example.psiconnect.util.ValidacaoUtils
 
 class CadastroViewModel(
     private val repository: PsiConnectRepository
@@ -39,17 +40,17 @@ class CadastroViewModel(
     }
 
     fun onNomeChange(valor: String) {
-        nome = valor
+        nome = ValidacaoUtils.filtrarNome(valor)
         erroCadastro = null
     }
 
     fun onProntuarioChange(valor: String) {
-        prontuario = valor
+        prontuario = ValidacaoUtils.filtrarProntuario(valor)
         erroCadastro = null
     }
 
     fun onEmailChange(valor: String) {
-        email = valor
+        email = ValidacaoUtils.filtrarEmail(valor)
         erroCadastro = null
     }
 
@@ -74,8 +75,30 @@ class CadastroViewModel(
     }
 
     fun fazerCadastro(onSucesso: () -> Unit) {
-        if (nome.isBlank() || prontuario.isBlank() || senha.isBlank()) {
+        if (nome.isBlank() || prontuario.isBlank() || email.isBlank() || senha.isBlank() || confirmarSenha.isBlank()) {
             erroCadastro = "Preencha todos os campos obrigatórios."
+            return
+        }
+
+        if(!ValidacaoUtils.nomeValido(nome)){
+            erroCadastro = "Nome inválido."
+            return
+        }
+
+        if(!ValidacaoUtils.prontuarioValido(prontuario)){
+            erroCadastro = "Prontuário inválido."
+            return
+        }
+
+        if(!ValidacaoUtils.emailValido(email)){
+            erroCadastro = "E-mail inválido."
+            return
+        }
+
+        if(!ValidacaoUtils.senhaValida(senha)){
+            erroCadastro = "A senha deve possuir pelo menos " +
+                    "8 caracteres, uma letra maiúscula, uma " +
+                    "minúscula, um número e um caractere especial."
             return
         }
 

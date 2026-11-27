@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS horario (
     FOREIGN KEY(profissional_id) REFERENCES usuario(id)
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_horario_unico
+ON horario (profissional_id, data, horario);
+-- para impedir horários duplicados para o mesmo profissional
+
 CREATE TABLE IF NOT EXISTS consulta (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     aluno_id INTEGER NOT NULL,
@@ -30,6 +34,8 @@ CREATE TABLE IF NOT EXISTS consulta (
     FOREIGN KEY(profissional_id) REFERENCES usuario(id),
     FOREIGN KEY(horario_id) REFERENCES horario(id)
 );
+
+
 
 -- Dados iniciais para teste
 INSERT OR IGNORE INTO usuario (id, nome, prontuario, email, senha, perfil, especialidade)
@@ -46,3 +52,4 @@ VALUES
 INSERT OR IGNORE INTO consulta (id, aluno_id, profissional_id, horario_id, data, horario, status, link_meet)
 VALUES
     (1, 1, 2, 3, '25/11/2026', '14:00', 'Disponível', 'https://meet.google.com/abc-defg-hij');
+CREATE UNIQUE INDEX IF NOT EXISTS idx_consulta_aluno_data_horario ON consulta(aluno_id,data,horario) WHERE status <> 'Cancelado';
